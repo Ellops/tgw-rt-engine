@@ -8,8 +8,9 @@ namespace tgw {
 namespace {
 
 constexpr void write_u16_be(std::uint8_t* dst, std::uint16_t v) noexcept {
-  dst[0] = static_cast<std::uint8_t>((v >> 8U) & 0xFFU);
-  dst[1] = static_cast<std::uint8_t>(v & 0xFFU);
+  const auto uv = static_cast<unsigned int>(v);
+  dst[0] = static_cast<std::uint8_t>((uv >> 8U) & 0xFFU);
+  dst[1] = static_cast<std::uint8_t>(uv & 0xFFU);
 }
 
 constexpr void write_u32_be(std::uint8_t* dst, std::uint32_t v) noexcept {
@@ -27,8 +28,8 @@ constexpr void write_u64_be(std::uint8_t* dst, std::uint64_t v) noexcept {
 }
 
 [[nodiscard]] constexpr std::uint16_t read_u16_be(const std::uint8_t* src) noexcept {
-  return static_cast<std::uint16_t>((static_cast<std::uint16_t>(src[0]) << 8U) |
-                                    static_cast<std::uint16_t>(src[1]));
+  return static_cast<std::uint16_t>((static_cast<unsigned int>(src[0]) << 8U) |
+                                    static_cast<unsigned int>(src[1]));
 }
 
 [[nodiscard]] constexpr std::uint32_t read_u32_be(const std::uint8_t* src) noexcept {

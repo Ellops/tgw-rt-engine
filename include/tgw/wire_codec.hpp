@@ -225,7 +225,8 @@ public:
 
       const std::uint8_t version = buf_[2];
       const auto payload_len =
-          static_cast<std::size_t>((static_cast<std::uint16_t>(buf_[21]) << 8U) | buf_[22]);
+          static_cast<std::size_t>((static_cast<unsigned int>(buf_[21]) << 8U) |
+                                   static_cast<unsigned int>(buf_[22]));
 
       if (version != kProtocolVersion || payload_len > kMaxPayloadLen) {
         // False magic match in line noise; advance 1 byte to resync.
