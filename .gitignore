@@ -1,0 +1,21 @@
+# Build directories
+build/
+out/
+.vs/
+cmake-build-*/
+
+# Compiled artifacts
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+
+# Editor & OS metadata
+.DS_Store
+Thumbs.db
+*.swp
+*.user
