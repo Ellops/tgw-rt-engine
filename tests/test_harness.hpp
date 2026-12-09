@@ -48,7 +48,12 @@ inline void fail_near(double a, double b, double eps, const char* file, int line
 
 #define TGW_RUN_TEST(fn)                                                  \
   do {                                                                    \
-    std::cout << "  [RUN ] " << #fn << "\n";                              \
-    fn();                                                                 \
-    std::cout << "  [PASS] " << #fn << "\n";                              \
+    std::cout << "  [RUN ] " << #fn << std::endl;                         \
+    try {                                                                 \
+      fn();                                                               \
+    } catch (const std::exception& e) {                                   \
+      std::cerr << "  [FAIL] " << #fn << ": " << e.what() << std::endl;   \
+      return 1;                                                           \
+    }                                                                     \
+    std::cout << "  [PASS] " << #fn << std::endl;                         \
   } while (false)

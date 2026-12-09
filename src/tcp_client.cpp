@@ -1,6 +1,7 @@
 #include "tgw/tcp_client.hpp"
 
 #include <array>
+#include <cerrno>
 #include <cstring>
 #include <string>
 

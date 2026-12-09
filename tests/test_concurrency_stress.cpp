@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <exception>
 #include <iostream>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -21,29 +23,42 @@ void test_spsc_million_item_fifo_stress() {
   constexpr std::uint64_t kCount = 1'000'000ULL;
   tgw::SpscRing<StressItem, 4096> ring;
 
+  std::exception_ptr prod_err;
+  std::exception_ptr cons_err;
+
   std::thread producer([&]() {
-    for (std::uint64_t i = 0; i < kCount; ++i) {
-      const StressItem item{i, (i * 0x9E3779B97F4A7C15ULL) ^ 0xA5A5A5A5A5A5A5A5ULL};
-      while (!ring.try_push(item)) {
-        std::this_thread::yield();
+    try {
+      for (std::uint64_t i = 0; i < kCount; ++i) {
+        const StressItem item{i, (i * 0x9E3779B97F4A7C15ULL) ^ 0xA5A5A5A5A5A5A5A5ULL};
+        while (!ring.try_push(item)) {
+          std::this_thread::yield();
+        }
       }
+    } catch (...) {
+      prod_err = std::current_exception();
     }
   });
 
   std::thread consumer([&]() {
-    StressItem out{};
-    for (std::uint64_t expected = 0; expected < kCount; ++expected) {
-      while (!ring.try_pop(out)) {
-        std::this_thread::yield();
+    try {
+      StressItem out{};
+      for (std::uint64_t expected = 0; expected < kCount; ++expected) {
+        while (!ring.try_pop(out)) {
+          std::this_thread::yield();
+        }
+        TGW_ASSERT_EQ(out.seq, expected);
+        TGW_ASSERT_EQ(out.tag,
+                      (expected * 0x9E3779B97F4A7C15ULL) ^ 0xA5A5A5A5A5A5A5A5ULL);
       }
-      TGW_ASSERT_EQ(out.seq, expected);
-      TGW_ASSERT_EQ(out.tag,
-                    (expected * 0x9E3779B97F4A7C15ULL) ^ 0xA5A5A5A5A5A5A5A5ULL);
+    } catch (...) {
+      cons_err = std::current_exception();
     }
   });
 
   producer.join();
   consumer.join();
+  if (prod_err) std::rethrow_exception(prod_err);
+  if (cons_err) std::rethrow_exception(cons_err);
   TGW_ASSERT(ring.empty_approx());
 }
 
@@ -90,24 +105,30 @@ void test_spsc_batch_concurrent_stress() {
 
 void test_rt_pipeline_end_to_end_concurrent() {
   constexpr std::uint32_t kSamples = 20'000U;
-  tgw::RtPipeline<2048> pipeline;
+  auto pipeline_ptr = std::make_unique<tgw::RtPipeline<2048>>();
+  auto& pipeline = *pipeline_ptr;
   pipeline.start();
 
+  std::exception_ptr cons_err;
   std::thread consumer([&]() {
-    tgw::EncodedPacket pkt{};
-    tgw::Frame decoded{};
-    for (std::uint32_t expected_seq = 1; expected_seq <= kSamples; ++expected_seq) {
-      while (!pipeline.try_receive(pkt)) {
-        std::this_thread::yield();
+    try {
+      tgw::EncodedPacket pkt{};
+      tgw::Frame decoded{};
+      for (std::uint32_t expected_seq = 1; expected_seq <= kSamples; ++expected_seq) {
+        while (!pipeline.try_receive(pkt)) {
+          std::this_thread::yield();
+        }
+        TGW_ASSERT_EQ(pkt.len, tgw::kTelemetryFrameLen);
+        TGW_ASSERT_EQ(pkt.sequence, expected_seq);
+        TGW_ASSERT_EQ(tgw::decode_frame(pkt.span(), decoded), tgw::WireError::Ok);
+        TGW_ASSERT_EQ(decoded.sequence, expected_seq);
+        if (expected_seq == 15000U) {
+          TGW_ASSERT(pkt.anomaly);
+          TGW_ASSERT((decoded.flags & tgw::kFlagFault) != 0U);
+        }
       }
-      TGW_ASSERT_EQ(pkt.len, tgw::kTelemetryFrameLen);
-      TGW_ASSERT_EQ(pkt.sequence, expected_seq);
-      TGW_ASSERT_EQ(tgw::decode_frame(pkt.span(), decoded), tgw::WireError::Ok);
-      TGW_ASSERT_EQ(decoded.sequence, expected_seq);
-      if (expected_seq == 15000U) {
-        TGW_ASSERT(pkt.anomaly);
-        TGW_ASSERT((decoded.flags & tgw::kFlagFault) != 0U);
-      }
+    } catch (...) {
+      cons_err = std::current_exception();
     }
   });
 
@@ -124,13 +145,12 @@ void test_rt_pipeline_end_to_end_concurrent() {
         .rssi_dbm = -58,
         .base_flags = tgw::kFlagCalibrated,
     };
-    while (!pipeline.submit(s)) {
-      std::this_thread::yield();
-    }
+    pipeline.submit_blocking(s);
   }
 
   consumer.join();
   pipeline.stop();
+  if (cons_err) std::rethrow_exception(cons_err);
 
   const auto st = pipeline.stats();
   TGW_ASSERT_EQ(st.submitted, kSamples);

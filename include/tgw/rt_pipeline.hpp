@@ -78,7 +78,8 @@ public:
     }
   }
 
-  [[nodiscard]] bool submit(RawSensorSample raw) noexcept {
+  /// Non-blocking real-time enqueue: drops and increments `dropped_in` if the input ring is full.
+  [[nodiscard]] bool try_submit(RawSensorSample raw) noexcept {
     if (raw.enqueue_ns == 0U) {
       raw.enqueue_ns = steady_now_ns();
     }
@@ -88,6 +89,17 @@ public:
     }
     submitted_.fetch_add(1U, std::memory_order_relaxed);
     return true;
+  }
+
+  /// Reliable enqueue with yield backpressure when `in_ring` is temporarily full.
+  void submit_blocking(RawSensorSample raw) noexcept {
+    if (raw.enqueue_ns == 0U) {
+      raw.enqueue_ns = steady_now_ns();
+    }
+    while (!in_ring_.try_push(raw)) {
+      std::this_thread::yield();
+    }
+    submitted_.fetch_add(1U, std::memory_order_relaxed);
   }
 
   [[nodiscard]] bool try_receive(EncodedPacket& out) noexcept {
@@ -141,8 +153,12 @@ private:
       anomalies_.fetch_add(1U, std::memory_order_relaxed);
     }
 
-    if (!out_ring_.try_push(pkt)) {
-      dropped_out_.fetch_add(1U, std::memory_order_relaxed);
+    while (!out_ring_.try_push(pkt)) {
+      if (stop_requested_.load(std::memory_order_acquire)) {
+        dropped_out_.fetch_add(1U, std::memory_order_relaxed);
+        return;
+      }
+      std::this_thread::yield();
     }
   }
 

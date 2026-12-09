@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -22,7 +23,8 @@ inline void do_not_optimize(const T& val) {
 
 void bench_spsc_throughput() {
   constexpr std::uint64_t kMessages = 2'000'000ULL;
-  tgw::SpscRing<std::uint64_t, 65536> ring;
+  auto ring_ptr = std::make_unique<tgw::SpscRing<std::uint64_t, 65536>>();
+  auto& ring = *ring_ptr;
   std::atomic<bool> start{false};
 
   std::thread producer([&]() {
@@ -94,7 +96,8 @@ void bench_wire_codec() {
 
 void bench_rt_pipeline() {
   constexpr std::uint64_t kSamples = 200'000ULL;
-  tgw::RtPipeline<65536> pipeline;
+  auto pipeline_ptr = std::make_unique<tgw::RtPipeline<65536>>();
+  auto& pipeline = *pipeline_ptr;
   std::vector<std::uint64_t> latencies;
   latencies.reserve(kSamples);
 
@@ -125,9 +128,7 @@ void bench_rt_pipeline() {
         .rssi_dbm = -58,
         .base_flags = tgw::kFlagCalibrated,
     };
-    while (!pipeline.submit(s)) {
-      std::this_thread::yield();
-    }
+    pipeline.submit_blocking(s);
   }
 
   consumer.join();

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -117,7 +118,8 @@ int main(int argc, char** argv) {
               << std::hex << args.device_uid << std::dec << ")\n";
   }
 
-  tgw::RtPipeline<1024> pipeline;
+  auto pipeline_ptr = std::make_unique<tgw::RtPipeline<1024>>();
+  auto& pipeline = *pipeline_ptr;
   pipeline.start();
 
   const auto wall_base_ms = static_cast<std::uint64_t>(
@@ -146,9 +148,7 @@ int main(int argc, char** argv) {
       sample.vibration_g = 3.80f;
     }
 
-    while (!pipeline.submit(sample)) {
-      std::this_thread::yield();
-    }
+    pipeline.submit_blocking(sample);
 
     tgw::EncodedPacket pkt{};
     while (!pipeline.try_receive(pkt)) {
